@@ -438,7 +438,7 @@ def planilha_do_gmail(usuario, senha_app):
             _, dados = imap.fetch(num, '(RFC822)')
             for anexo in email.message_from_bytes(dados[0][1], policy=email.policy.default).iter_attachments():
                 nome, conteudo = anexo.get_filename() or '', anexo.get_payload(decode=True)
-                if nome.lower().endswith('.zip'):  # o script do PC compacta (limite de 10 MB do Teams)
+                if nome.lower().endswith('.zip'):  # o script do PC manda compactado
                     with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
                         nome = next((n for n in z.namelist() if n.lower().endswith(('.xls', '.xlsx'))), '')
                         conteudo = z.read(nome) if nome else None

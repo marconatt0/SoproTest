@@ -6,7 +6,7 @@ New-Item -ItemType Directory -Force $pasta | Out-Null
 
 $portal = Get-Credential -Message 'Login e senha do portal Storm'
 $gmail = Get-Credential -Message 'Seu Gmail e a SENHA DE APP do Google (não a senha normal)'
-$copias = @(Read-Host 'Email do canal do Teams para receber uma cópia (Enter para pular)') | Where-Object { $_ }
+$copias = @(Read-Host 'Email para receber uma cópia, ex.: o da empresa (Enter para pular)') | Where-Object { $_ }
 [pscustomobject]@{ Portal = $portal; Gmail = $gmail; Copias = $copias } | Export-Clixml (Join-Path $pasta 'config.xml')
 Copy-Item (Join-Path $PSScriptRoot 'baixar_planilha.ps1') $pasta -Force
 

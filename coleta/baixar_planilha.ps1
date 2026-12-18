@@ -37,10 +37,10 @@ $smtp.Credentials = $cfg.Gmail.GetNetworkCredential()
 $email = New-Object Net.Mail.MailMessage
 $email.From = $cfg.Gmail.UserName
 $email.To.Add($cfg.Gmail.UserName)
-foreach ($copia in $cfg.Copias) { $email.To.Add($copia) }  # ex.: email do canal do Teams
+foreach ($copia in $cfg.Copias) { $email.To.Add($copia) }  # ex.: email da empresa
 $email.Subject = "SoproRead $nome"  # o app procura este assunto
 $email.Body = 'Planilha extraída automaticamente do portal Storm.'
-# Compactada: o .xls do portal passa de 10 MB, o limite de anexo do email do canal do Teams
+# Compactada: o .xls do portal tem ~10 MB e cresce; em .zip fica ~10x menor, longe dos limites de anexo
 $zip = $arquivo -replace '\.xls$', '.zip'
 Compress-Archive -Path $arquivo -DestinationPath $zip -Force
 $email.Attachments.Add((New-Object Net.Mail.Attachment $zip))
