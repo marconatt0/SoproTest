@@ -429,7 +429,8 @@ def data_da_extracao(nome_arquivo):
 
 @st.cache_data(ttl=600, show_spinner="Buscando a planilha mais recente no Gmail...")
 def planilha_do_gmail(usuario, senha_app):
-    """(nome, conteúdo) do anexo do email mais recente que o script do PC mandou (assunto "SoproRead"), ou None."""
+    """(nome, conteúdo) do anexo do email mais recente que o script do PC mandou (assunto "SoproRead"),
+    ou (None, explicação do que encontrou) para a tela dizer por que não achou."""
     with imaplib.IMAP4_SSL('imap.gmail.com') as imap:
         imap.login(usuario, senha_app)
         # "Todos os e-mails" (marca \All; o nome muda com o idioma): o email que o Gmail manda para ele mesmo
@@ -447,7 +448,9 @@ def planilha_do_gmail(usuario, senha_app):
                         conteudo = z.read(nome) if nome else None
                 if nome.lower().endswith(('.xls', '.xlsx')):
                     return nome, conteudo
-    return None
+        _, so_assunto = imap.search(None, 'SUBJECT', '"SoproRead"')
+    return None, (f"Procurei em {pasta}: {len(ids[0].split())} email(s) de {usuario} com \"SoproRead\" no assunto, "
+                  f"nenhum com planilha anexada; {len(so_assunto[0].split())} com esse assunto vindos de qualquer remetente.")
 
 
 def formatar_data(valor, vazio='sem data'):
@@ -1128,12 +1131,13 @@ with st.container(key="cabecalho_painel"):
         except Exception as erro:
             achado = None
             st.error(f"Não consegui ler o Gmail: {erro}")
-        if achado:
+        if achado and achado[0]:
             arquivo_upload = io.BytesIO(achado[1])
             arquivo_upload.name = achado[0]
             st.caption(f"📬 Planilha mais recente do portal: **{achado[0]}**. Para usar outra, suba o arquivo acima.")
         else:
-            st.info("Nenhuma planilha do portal no Gmail ainda. Suba o arquivo acima.")
+            st.info(f"Nenhuma planilha do portal no Gmail ainda. Suba o arquivo acima. {achado[1] if achado else ''}")
+            planilha_do_gmail.clear()  # não guarda o "não achei": o próximo acesso procura de novo
 
 if arquivo_upload:
     try:
