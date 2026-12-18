@@ -2,6 +2,7 @@ import datetime as dt
 import difflib
 import email
 import email.policy
+import email.utils
 import hashlib
 import imaplib
 import io
@@ -437,10 +438,19 @@ def planilha_do_gmail(usuario, senha_app):
         # pode ficar só em Enviados, fora da Caixa de entrada
         pasta = next((p.decode().rsplit(' "/" ', 1)[1] for p in imap.list()[1] if b'\\All' in p), 'INBOX')
         imap.select(pasta, readonly=True)
-        _, ids = imap.search(None, 'FROM', f'"{usuario}"', 'SUBJECT', '"SoproRead"')
+        _, ids = imap.search(None, 'SUBJECT', '"SoproRead"')
+        # Só vale o email mandado pela própria conta. O Gmail ignora pontos e maiúsculas no endereço
+        # (nicolas.silva@ = NicolasSilva@), então a comparação também ignora.
+        conta = lambda e: e.lower().split('@')[0].replace('.', '') + '@' + e.lower().split('@')[-1]
+        remetentes = []
         for num in reversed(ids[0].split()):
             _, dados = imap.fetch(num, '(RFC822)')
-            for anexo in email.message_from_bytes(dados[0][1], policy=email.policy.default).iter_attachments():
+            msg = email.message_from_bytes(dados[0][1], policy=email.policy.default)
+            remetente = email.utils.parseaddr(str(msg['From']))[1]
+            remetentes.append(remetente)
+            if conta(remetente) != conta(usuario):
+                continue
+            for anexo in msg.iter_attachments():
                 nome, conteudo = anexo.get_filename() or '', anexo.get_payload(decode=True)
                 if nome.lower().endswith('.zip'):  # o script do PC manda compactado
                     with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
@@ -448,9 +458,8 @@ def planilha_do_gmail(usuario, senha_app):
                         conteudo = z.read(nome) if nome else None
                 if nome.lower().endswith(('.xls', '.xlsx')):
                     return nome, conteudo
-        _, so_assunto = imap.search(None, 'SUBJECT', '"SoproRead"')
-    return None, (f"Procurei em {pasta}: {len(ids[0].split())} email(s) de {usuario} com \"SoproRead\" no assunto, "
-                  f"nenhum com planilha anexada; {len(so_assunto[0].split())} com esse assunto vindos de qualquer remetente.")
+    return None, (f"Procurei em {pasta} emails com \"SoproRead\" no assunto: {len(remetentes)} encontrado(s), "
+                  f"nenhum de {usuario} com planilha anexada. Remetentes encontrados: {', '.join(sorted(set(remetentes))) or 'nenhum'}.")
 
 
 def formatar_data(valor, vazio='sem data'):
