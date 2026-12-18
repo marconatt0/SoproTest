@@ -1,15 +1,11 @@
-import base64
 import datetime as dt
 import difflib
 import email
 import email.policy
 import hashlib
-import hmac
 import imaplib
 import io
 import re
-import struct
-import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -428,14 +424,6 @@ def data_da_extracao(nome_arquivo):
     """Data/hora da extração no nome do arquivo do portal (Chamados_AAAAMMDDhhmmss), ou None."""
     m = re.search(r'Chamados_(\d{14})', nome_arquivo or '')
     return pd.to_datetime(m.group(1), format='%Y%m%d%H%M%S', errors='coerce') if m else None
-
-
-def codigo_totp(segredo, instante):
-    """Código de 6 dígitos do autenticador (Google/Microsoft Authenticator, RFC 6238) para o segredo em base32."""
-    limpo = segredo.replace(' ', '').upper()
-    chave = base64.b32decode(limpo + '=' * (-len(limpo) % 8))
-    h = hmac.new(chave, struct.pack('>Q', int(instante // 30)), 'sha1').digest()
-    return f"{(struct.unpack('>I', h[h[-1] & 15:][:4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
 
 
 @st.cache_data(ttl=600, show_spinner="Buscando a planilha mais recente no Gmail...")
@@ -1120,34 +1108,23 @@ with st.container(key="cabecalho_painel"):
     st.write("Suba aqui o arquivo extraído do portal, em .xls ou .xlsx")
     arquivo_upload = st.file_uploader("Suba o arquivo Excel aqui", type=["xlsx", "xls"])
 
-    # Sem arquivo enviado: carrega a última planilha que o script do PC mandou para o Gmail.
-    # Os dados só aparecem depois do código do autenticador, porque o app é aberto a quem tiver o link.
+    # Sem arquivo enviado: carrega a última planilha que o script do PC mandou para o Gmail
     try:
         gmail = dict(st.secrets.get('gmail', {}))
     except Exception:  # sem secrets.toml (rodando local): fica só o envio manual
         gmail = {}
     if not arquivo_upload and gmail:
-        if not st.session_state.get('autenticado'):
-            codigo = st.text_input("Ou digite o código do autenticador para abrir a planilha mais recente do portal",
-                                   max_chars=6, key='codigo_totp')
-            agora = time.time()
-            if codigo and codigo in [codigo_totp(gmail['totp_segredo'], agora + d) for d in (-30, 0, 30)]:
-                st.session_state['autenticado'] = True
-                st.rerun()
-            elif codigo:
-                st.error("Código incorreto ou vencido. Confira o autenticador e digite o código atual.")
+        try:
+            achado = planilha_do_gmail(gmail['usuario'], gmail['senha_app'])
+        except Exception as erro:
+            achado = None
+            st.error(f"Não consegui ler o Gmail: {erro}")
+        if achado:
+            arquivo_upload = io.BytesIO(achado[1])
+            arquivo_upload.name = achado[0]
+            st.caption(f"📬 Planilha mais recente do portal: **{achado[0]}**. Para usar outra, suba o arquivo acima.")
         else:
-            try:
-                achado = planilha_do_gmail(gmail['usuario'], gmail['senha_app'])
-            except Exception as erro:
-                achado = None
-                st.error(f"Não consegui ler o Gmail: {erro}")
-            if achado:
-                arquivo_upload = io.BytesIO(achado[1])
-                arquivo_upload.name = achado[0]
-                st.caption(f"📬 Planilha mais recente do portal: **{achado[0]}**. Para usar outra, suba o arquivo acima.")
-            else:
-                st.info("Nenhuma planilha do portal no Gmail ainda. Suba o arquivo acima.")
+            st.info("Nenhuma planilha do portal no Gmail ainda. Suba o arquivo acima.")
 
 if arquivo_upload:
     try:
