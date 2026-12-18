@@ -1,10 +1,15 @@
 import datetime as dt
 import difflib
+import email
+import email.policy
+import email.utils
 import hashlib
+import imaplib
 import io
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+import zipfile
 from html.parser import HTMLParser
 
 import streamlit as st
@@ -421,6 +426,40 @@ def data_da_extracao(nome_arquivo):
     """Data/hora da extração no nome do arquivo do portal (Chamados_AAAAMMDDhhmmss), ou None."""
     m = re.search(r'Chamados_(\d{14})', nome_arquivo or '')
     return pd.to_datetime(m.group(1), format='%Y%m%d%H%M%S', errors='coerce') if m else None
+
+
+@st.cache_data(ttl=600, show_spinner="Buscando a planilha mais recente no Gmail...")
+def planilha_do_gmail(usuario, senha_app):
+    """(nome, conteúdo) do anexo do email mais recente que o script do PC mandou (assunto "SoproRead"),
+    ou (None, explicação do que encontrou) para a tela dizer por que não achou."""
+    with imaplib.IMAP4_SSL('imap.gmail.com') as imap:
+        imap.login(usuario, senha_app)
+        # "Todos os e-mails" (marca \All; o nome muda com o idioma): o email que o Gmail manda para ele mesmo
+        # pode ficar só em Enviados, fora da Caixa de entrada
+        pasta = next((p.decode().rsplit(' "/" ', 1)[1] for p in imap.list()[1] if b'\\All' in p), 'INBOX')
+        imap.select(pasta, readonly=True)
+        _, ids = imap.search(None, 'SUBJECT', '"SoproRead"')
+        # Só vale o email mandado pela própria conta. O Gmail ignora pontos e maiúsculas no endereço
+        # (nicolas.silva@ = NicolasSilva@), então a comparação também ignora.
+        conta = lambda e: e.lower().split('@')[0].replace('.', '') + '@' + e.lower().split('@')[-1]
+        remetentes = []
+        for num in reversed(ids[0].split()):
+            _, dados = imap.fetch(num, '(RFC822)')
+            msg = email.message_from_bytes(dados[0][1], policy=email.policy.default)
+            remetente = email.utils.parseaddr(str(msg['From']))[1]
+            remetentes.append(remetente)
+            if conta(remetente) != conta(usuario):
+                continue
+            for anexo in msg.iter_attachments():
+                nome, conteudo = anexo.get_filename() or '', anexo.get_payload(decode=True)
+                if nome.lower().endswith('.zip'):  # o script do PC manda compactado
+                    with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
+                        nome = next((n for n in z.namelist() if n.lower().endswith(('.xls', '.xlsx'))), '')
+                        conteudo = z.read(nome) if nome else None
+                if nome.lower().endswith(('.xls', '.xlsx')):
+                    return nome, conteudo
+    return None, (f"Procurei em {pasta} emails com \"SoproRead\" no assunto: {len(remetentes)} encontrado(s), "
+                  f"nenhum de {usuario} com planilha anexada. Remetentes encontrados: {', '.join(sorted(set(remetentes))) or 'nenhum'}.")
 
 
 def formatar_data(valor, vazio='sem data'):
@@ -1089,6 +1128,25 @@ with st.container(key="cabecalho_painel"):
     st.title("📊 Gestão de Chamados SOPRO")
     st.write("Suba aqui o arquivo extraído do portal, em .xls ou .xlsx")
     arquivo_upload = st.file_uploader("Suba o arquivo Excel aqui", type=["xlsx", "xls"])
+
+    # Sem arquivo enviado: carrega a última planilha que o script do PC mandou para o Gmail
+    try:
+        gmail = dict(st.secrets.get('gmail', {}))
+    except Exception:  # sem secrets.toml (rodando local): fica só o envio manual
+        gmail = {}
+    if not arquivo_upload and gmail:
+        try:
+            achado = planilha_do_gmail(gmail['usuario'], gmail['senha_app'])
+        except Exception as erro:
+            achado = None
+            st.error(f"Não consegui ler o Gmail: {erro}")
+        if achado and achado[0]:
+            arquivo_upload = io.BytesIO(achado[1])
+            arquivo_upload.name = achado[0]
+            st.caption(f"📬 Planilha mais recente do portal: **{achado[0]}**. Para usar outra, suba o arquivo acima.")
+        else:
+            st.info(f"Nenhuma planilha do portal no Gmail ainda. Suba o arquivo acima. {achado[1] if achado else ''}")
+            planilha_do_gmail.clear()  # não guarda o "não achei": o próximo acesso procura de novo
 
 if arquivo_upload:
     try:
