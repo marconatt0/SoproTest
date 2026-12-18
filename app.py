@@ -432,7 +432,10 @@ def planilha_do_gmail(usuario, senha_app):
     """(nome, conteúdo) do anexo do email mais recente que o script do PC mandou (assunto "SoproRead"), ou None."""
     with imaplib.IMAP4_SSL('imap.gmail.com') as imap:
         imap.login(usuario, senha_app)
-        imap.select('INBOX', readonly=True)
+        # "Todos os e-mails" (marca \All; o nome muda com o idioma): o email que o Gmail manda para ele mesmo
+        # pode ficar só em Enviados, fora da Caixa de entrada
+        pasta = next((p.decode().rsplit(' "/" ', 1)[1] for p in imap.list()[1] if b'\\All' in p), 'INBOX')
+        imap.select(pasta, readonly=True)
         _, ids = imap.search(None, 'FROM', f'"{usuario}"', 'SUBJECT', '"SoproRead"')
         for num in reversed(ids[0].split()):
             _, dados = imap.fetch(num, '(RFC822)')
