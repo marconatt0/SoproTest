@@ -40,10 +40,14 @@ $email.To.Add($cfg.Gmail.UserName)
 foreach ($copia in $cfg.Copias) { $email.To.Add($copia) }  # ex.: email do canal do Teams
 $email.Subject = "SoproRead $nome"  # o app procura este assunto
 $email.Body = 'Planilha extraída automaticamente do portal Storm.'
-$email.Attachments.Add((New-Object Net.Mail.Attachment $arquivo))
+# Compactada: o .xls do portal passa de 10 MB, o limite de anexo do email do canal do Teams
+$zip = $arquivo -replace '\.xls$', '.zip'
+Compress-Archive -Path $arquivo -DestinationPath $zip -Force
+$email.Attachments.Add((New-Object Net.Mail.Attachment $zip))
 $smtp.Send($email)
 $email.Dispose()
 
 $hoje | Set-Content $marca
+Remove-Item $zip
 Get-ChildItem $pasta -Filter 'Chamados_*.xls' | Where-Object Name -ne $nome | Remove-Item  # guarda só a última
 Log "Enviado $nome"

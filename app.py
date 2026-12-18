@@ -8,6 +8,7 @@ import io
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+import zipfile
 from html.parser import HTMLParser
 
 import streamlit as st
@@ -436,8 +437,13 @@ def planilha_do_gmail(usuario, senha_app):
         for num in reversed(ids[0].split()):
             _, dados = imap.fetch(num, '(RFC822)')
             for anexo in email.message_from_bytes(dados[0][1], policy=email.policy.default).iter_attachments():
-                if (anexo.get_filename() or '').lower().endswith(('.xls', '.xlsx')):
-                    return anexo.get_filename(), anexo.get_payload(decode=True)
+                nome, conteudo = anexo.get_filename() or '', anexo.get_payload(decode=True)
+                if nome.lower().endswith('.zip'):  # o script do PC compacta (limite de 10 MB do Teams)
+                    with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
+                        nome = next((n for n in z.namelist() if n.lower().endswith(('.xls', '.xlsx'))), '')
+                        conteudo = z.read(nome) if nome else None
+                if nome.lower().endswith(('.xls', '.xlsx')):
+                    return nome, conteudo
     return None
 
 
